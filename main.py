@@ -1,45 +1,79 @@
-
-from langchain_community.document_loaders import PyPDFLoader
+from dotenv import load_dotenv
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from langchain_chroma import Chroma
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 
+load_dotenv()
 
-data = PyPDFLoader(
-    r"C:\project ai 28-12-2026\document_loaders\deep-learning-material-dept-ece-ase-blr-1.pdf"
-)
-docs = data.load()
-text = "\n".join([doc.page_content for doc in docs])
-
-splitter = RecursiveCharacterTextSplitter(
-    chunk_size = 1000,
-    chunk_overlap= 100
+embeddings_model = GoogleGenerativeAIEmbeddings(
+    model = 'models/gemini-embedding-001'
 )
 
-chunks = splitter.split_documents(docs)
- 
+vector_store = Chroma(
+    persist_directory='C:\project ai 28-12-2026\chroma-db',
+    embedding_function=embeddings_model
+)
+
+
+retreiver = vector_store.as_retriever(
+    search_type = 'mmr',
+    search_kwargs ={
+        "k":4 , 
+        "fetch_k":10,
+        "lambda_mult":0.5
+    }
+)
+
+
+llm = ChatGroq(model='openai/gpt-oss-120b')
 
 
 
+#prompt template 
 
 
 
-template = ChatPromptTemplate.from_messages(
-[("system" , "you are a ai that sumerizes the text "),
- ("human" , "{data}")
+prompt = ChatPromptTemplate.from_messages([
 
+    (
+"system",
+            """You are a helpful AI assistant.
+Use ONLY the provided context to answer the question.
+If the answer is not present in the context,
+say: "I could not find the answer in the document."
+"""
+
+    ),
+    (
+            "human",
+            """Context:
+{context}
+
+Question:
+{question}
+"""
+        )
 ]
-
-
-
-)
-prompt = template.format(data=text) 
-model = ChatGroq(
-    model="openai/gpt-oss-120b",
-    temperature=0,
-    max_tokens=100
 )
 
+print("rag system created ")
+print("press 0 to exit")
 
-result =model.invoke((prompt))
-print(result.content)
+
+while True:
+    query = input("you : ")
+    if query =="0":
+        break
+
+    docs= retreiver.invoke(query)
+    context ="".join([doc.page_content for doc in docs])
+
+    final_prompt = prompt.invoke({
+        "context":context,
+        "question" : query
+    })
+
+    response = llm.invoke(final_prompt)
+
+    print(f"\n AI: {response.content}")
